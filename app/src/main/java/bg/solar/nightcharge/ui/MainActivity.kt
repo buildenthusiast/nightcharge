@@ -75,7 +75,7 @@ class MainActivity : ComponentActivity() {
         val engine = Engine(this)
         Scheduler.schedule(this, engine.store.settings(), replace = false)
         setContent {
-            MaterialTheme {
+            BeTheme {
                 Surface(Modifier.fillMaxSize().safeDrawingPadding()) { App(engine) }
             }
         }
@@ -90,6 +90,7 @@ fun App(engine: Engine) {
         if (Build.VERSION.SDK_INT >= 33) notifications.launch(Manifest.permission.POST_NOTIFICATIONS)
     }
     Column {
+        BrandHeader()
         TabRow(selectedTabIndex = tab) {
             listOf("Начало", "Статистика", "Настройки", "Данни").forEachIndexed { i, title ->
                 Tab(selected = tab == i, onClick = { tab = i }, text = { Text(title) })
