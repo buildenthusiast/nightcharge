@@ -4,21 +4,38 @@ plugins {
     id("org.jetbrains.kotlin.plugin.compose")
 }
 
+// Номерът на версията идва от GitHub Actions (-PbuildNumber=N). Локално е 1.
+// Към него се добавя 10, за да е по-голям от досегашния versionCode 2.
+val buildNumber = (project.findProperty("buildNumber") as String?)?.toIntOrNull() ?: 1
+val keystore: String? = System.getenv("KEYSTORE_FILE")
+
 android {
     namespace = "bg.solar.nightcharge"
-    compileSdk = 35
+    compileSdk = 36
 
     defaultConfig {
         applicationId = "bg.solar.nightcharge"
         minSdk = 26
-        targetSdk = 35
-        versionCode = 2
-        versionName = "1.1"
+        targetSdk = 36
+        versionCode = 10 + buildNumber
+        versionName = "1.2.$buildNumber"
     }
 
+    signingConfigs {
+        create("release") {
+            if (keystore != null) {
+                storeFile = file(keystore)
+                storePassword = System.getenv("KEYSTORE_PASSWORD")
+                keyAlias = System.getenv("KEY_ALIAS")?.ifBlank { null } ?: "besolar"
+                keyPassword = System.getenv("KEY_PASSWORD")
+            }
+        }
+    }
     buildTypes {
         release {
             isMinifyEnabled = false
+            // Без ключа от GitHub секретите се подписва с debug ключ (само за локални проби).
+            signingConfig = if (keystore != null) signingConfigs.getByName("release") else signingConfigs.getByName("debug")
         }
     }
     compileOptions {
