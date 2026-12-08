@@ -35,6 +35,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Tab
 import androidx.compose.material3.TabRow
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -61,6 +62,7 @@ import bg.solar.nightcharge.core.Proposal
 import bg.solar.nightcharge.core.Settings
 import bg.solar.nightcharge.core.Tariffs
 import bg.solar.nightcharge.data.DeyeApi
+import bg.solar.nightcharge.data.DeyeAuth
 import bg.solar.nightcharge.work.Scheduler
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -380,6 +382,19 @@ private fun SettingsScreen(engine: Engine) {
         runDeye("Проверка…") { engine.testConnection() }
     }, enabled = !busy) {
         Text("Запази и тествай връзката")
+    }
+    if (engine.store.auth().isDemo || !engine.store.auth().configured) {
+        TextButton(onClick = {
+            engine.store.save(DeyeAuth.DEMO)
+            appId = DeyeAuth.DEMO.appId
+            appSecret = DeyeAuth.DEMO.appSecret
+            email = DeyeAuth.DEMO.email
+            password = ""
+            save()
+            runDeye("Демо режим…") { engine.testConnection() + "\nДемо режим: измислен инвертор, нищо не се изпраща към Deye." }
+        }, enabled = !busy) {
+            Text("Нямаш Deye профил? Пробвай демо режима")
+        }
     }
 
     if (inverters.size > 1) {
