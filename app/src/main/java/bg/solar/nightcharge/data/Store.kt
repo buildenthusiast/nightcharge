@@ -21,6 +21,14 @@ data class DeyeAuth(
 ) {
     val configured: Boolean
         get() = appId.isNotBlank() && appSecret.isNotBlank() && email.isNotBlank() && passwordSha256.isNotBlank()
+
+    /** Демо режим: измислен инвертор, без връзка с Deye Cloud. */
+    val isDemo: Boolean
+        get() = appId == DemoDeye.APP_ID
+
+    companion object {
+        val DEMO = DeyeAuth(DemoDeye.APP_ID, DemoDeye.APP_ID, DemoDeye.APP_ID, DemoDeye.APP_ID)
+    }
 }
 
 /** Всичко се пази в SharedPreferences като JSON. */

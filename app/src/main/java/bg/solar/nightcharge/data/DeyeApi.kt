@@ -42,7 +42,11 @@ class DeyeApi(private val store: Store) {
     }
 
     private fun call(path: String, body: JSONObject): JSONObject =
-        checked(Http.post(BASE + path, body, mapOf("Authorization" to "bearer ${token()}")))
+        if (store.auth().isDemo) {
+            DemoDeye.respond(path, body)
+        } else {
+            checked(Http.post(BASE + path, body, mapOf("Authorization" to "bearer ${token()}")))
+        }
 
     private fun checked(r: JSONObject): JSONObject {
         if (!r.optBoolean("success", false)) {
