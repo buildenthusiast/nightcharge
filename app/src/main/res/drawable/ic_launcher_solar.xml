@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <!-- Прозрачен фон. Синьо слънце с буквите SE в центъра, в стила на логото на канала. -->
+    <path
+        android:strokeColor="#FF0060C0"
+        android:strokeWidth="0.8"
+        android:strokeLineCap="round"
+        android:pathData="M12,7.5A4.5,4.5 0,1 0,12,16.5A4.5,4.5 0,1 0,12,7.5Z M12,3V4.5 M12,19.5V21 M3,12H4.5 M19.5,12H21 M5.6,5.6L6.7,6.7 M17.3,17.3L18.4,18.4 M5.6,18.4L6.7,17.3 M17.3,6.7L18.4,5.6" />
+    <!-- Буквата S: блоков стил. -->
+    <path
+        android:strokeColor="#FF0060C0"
+        android:strokeWidth="0.9"
+        android:strokeLineJoin="miter"
+        android:strokeLineCap="square"
+        android:pathData="M11.8,9.5H9.2V12H11.8V14.5H9.2" />
+    <!-- Буквата E. -->
+    <path
+        android:strokeColor="#FF0060C0"
+        android:strokeWidth="0.9"
+        android:strokeLineJoin="miter"
+        android:strokeLineCap="square"
+        android:pathData="M14.8,9.5H12.2V14.5H14.8M12.2,12H14.5" />
+</vector>

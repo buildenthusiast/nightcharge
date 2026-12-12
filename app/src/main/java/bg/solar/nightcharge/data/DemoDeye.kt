@@ -3,6 +3,10 @@ package bg.solar.nightcharge.data
 import org.json.JSONArray
 import org.json.JSONObject
 import java.time.LocalDate
+import java.time.ZoneId
+import java.time.ZonedDateTime
+import kotlin.math.max
+import kotlin.math.sin
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.roundToInt
@@ -50,7 +54,7 @@ object DemoDeye {
                 for (i in 0 until items.length()) tou.put(items.get(i))
                 r.put("orderId", 0).put("message", "Демо: нищо не е изпратено към истински инвертор.")
             }
-            "/station/history" -> r.put("stationDataItems", history(body))
+            "/station/history" -> r.put("stationDataItems", if (body.optInt("granularity") == 1) hourly(body) else history(body))
         }
         return r
     }
@@ -78,4 +82,34 @@ object DemoDeye {
         }
         return out
     }
+
+    /** Почасови записи за един ден (granularity 1): слънце от 7 до 19 ч., батерия през нощта. Днес спира до сегашния час. */
+    private fun hourly(body: JSONObject): JSONArray {
+        val out = JSONArray()
+        val day = LocalDate.parse(body.optString("startAt"))
+        val zone = ZoneId.of("Europe/Sofia")
+        val now = ZonedDateTime.now(zone)
+        val season = 0.5 - 0.5 * cos(2 * PI * (day.dayOfYear - 10) / 365.0)
+        var soc = 46.0
+        for (h in 0 until 24) {
+            val t = day.atTime(h, 30).atZone(zone)
+            if (t.isAfter(now)) break
+            val sun = if (h in 7..18) sin(PI * (h - 6.5) / 12.0) else 0.0
+            val pv = max(0.0, (1500.0 + 4500.0 * season) * sun)
+            val load = 350.0 + if (h in 7..8 || h in 18..22) 900.0 else 0.0
+            val surplus = pv - load
+            val charge = if (surplus > 0 && soc < 100) surplus.coerceAtMost(3000.0) else 0.0
+            val discharge = if (surplus < 0 && soc > 20) (-surplus).coerceAtMost(2500.0) else 0.0
+            val purchase = max(0.0, load - pv - discharge)
+            soc = (soc + (charge - discharge) / 100.0).coerceIn(10.0, 100.0)
+            out.put(
+                JSONObject().put("timeStamp", t.toEpochSecond())
+                    .put("generationPower", pv).put("consumptionPower", load)
+                    .put("purchasePower", purchase).put("chargePower", charge).put("dischargePower", discharge)
+                    .put("batterySOC", soc),
+            )
+        }
+        return out
+    }
+
 }
