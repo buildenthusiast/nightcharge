@@ -228,21 +228,69 @@ class Engine(ctx: Context) {
         val s = store.settings()
         val history = store.history()
         val nights = store.nightStats()
+        val forecasts = store.forecasts()
         val sb = StringBuilder()
-        sb.append("date,production_kwh,consumption_kwh,bought_kwh,charge_kwh,discharge_kwh,feed_in_kwh,night_charge_kwh,day_discharge_kwh,saving_eur\n")
-        for (day in history.keys.sorted()) {
-            val r = history.getValue(day)
+        sb.append("date,production_kwh,consumption_kwh,bought_kwh,charge_kwh,discharge_kwh,feed_in_kwh,night_charge_kwh,day_discharge_kwh,saving_eur,forecast_kwh\n")
+        for (day in (history.keys + nights.keys + forecasts.keys).toSortedSet()) {
+            val r = history[day]
             val n = nights[day]
             val saving = n?.let { Savings.perDay(it.first, it.second, s.dayPrice, s.nightPrice) }
             sb.append(
                 listOf(
                     day,
-                    f3(r.pvKwh), f3(r.consKwh), f3(r.purchasedKwh), f3(r.chargeKwh), f3(r.dischargeKwh), f3(r.feedInKwh),
+                    r?.let { f3(it.pvKwh) } ?: "", r?.let { f3(it.consKwh) } ?: "", r?.let { f3(it.purchasedKwh) } ?: "",
+                    r?.let { f3(it.chargeKwh) } ?: "", r?.let { f3(it.dischargeKwh) } ?: "", r?.let { f3(it.feedInKwh) } ?: "",
                     n?.let { f3(it.first) } ?: "", n?.let { f3(it.second) } ?: "", saving?.let { f2(it) } ?: "",
+                    forecasts[day]?.let { f3(it) } ?: "",
                 ).joinToString(","),
             ).append('\n')
         }
         return sb.toString()
+    }
+
+    /**
+     * Връща историята, нощните зареждания и прогнозите от архивен CSV (записан от „Запиши историята“).
+     * Добавя само дните, които ги няма; вече записаните не се променят.
+     */
+    fun importCsv(text: String): String {
+        val lines = text.lineSequence().map { it.trim() }.filter { it.isNotEmpty() }.toList()
+        if (lines.isEmpty()) throw IOException(pick("Файлът е празен.", "The file is empty."))
+        val head = lines.first().split(",")
+        fun col(name: String) = head.indexOf(name)
+        val iDate = col("date")
+        if (iDate < 0) throw IOException(pick("Това не е архив на BE Solar.", "This is not a BE Solar backup."))
+        val history = store.history().toMutableMap()
+        val nights = store.nightStats().toMutableMap()
+        val forecasts = store.forecasts().toMutableMap()
+        var days = 0
+        var fc = 0
+        for (line in lines.drop(1)) {
+            val c = line.split(",")
+            fun num(name: String): Double? = col(name).takeIf { it >= 0 && it < c.size }?.let { c[it].toDoubleOrNull() }
+            val date = c.getOrNull(iDate) ?: continue
+            if (!Regex("\\d{4}-\\d{2}-\\d{2}").matches(date)) continue
+            val pv = num("production_kwh")
+            if (pv != null && date !in history) {
+                history[date] = DayRecord(
+                    date, pv, num("consumption_kwh") ?: 0.0,
+                    purchasedKwh = num("bought_kwh") ?: 0.0, chargeKwh = num("charge_kwh") ?: 0.0,
+                    dischargeKwh = num("discharge_kwh") ?: 0.0, feedInKwh = num("feed_in_kwh") ?: 0.0,
+                )
+                days++
+            }
+            val nc = num("night_charge_kwh")
+            val dd = num("day_discharge_kwh")
+            if (nc != null && dd != null && date !in nights) nights[date] = nc to dd
+            val f = num("forecast_kwh")
+            if (f != null && date !in forecasts) {
+                forecasts[date] = f
+                fc++
+            }
+        }
+        store.saveHistory(history)
+        store.saveNightStats(nights)
+        store.saveForecasts(forecasts)
+        return pick("Върнати са $days дни история и $fc дни прогноза.", "Restored $days days of history and $fc days of forecast.")
     }
 
     /**

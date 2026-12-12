@@ -281,9 +281,9 @@ data class ForecastBar(val label: String, val forecast: Double, val actual: Doub
 
 /** Прогнозата и реалното по дни, само за дните, за които има и едното, и другото. */
 private fun forecastPairs(engine: Engine, history: Map<String, DayRecord>): Map<String, Pair<Double, Double>> =
-    engine.store.log()
-        .filter { history.containsKey(it.forDate) }
-        .associate { it.forDate to (it.pvKwh to history.getValue(it.forDate).pvKwh) }
+    engine.store.forecasts()
+        .filterKeys { history.containsKey(it) }
+        .mapValues { (date, forecast) -> forecast to history.getValue(date).pvKwh }
 
 /** Стълбовете за периода: по ден за „Ден“, „Седмица“ и „Месец“, по месец за „Година“, по година за „Общо“. */
 fun forecastPoints(pairs: Map<String, Pair<Double, Double>>, range: ChartRange, end: LocalDate): List<ForecastBar> {
