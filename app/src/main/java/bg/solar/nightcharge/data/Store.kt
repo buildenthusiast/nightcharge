@@ -211,6 +211,25 @@ class Store(ctx: Context) {
         val a = JSONArray()
         list.take(60).forEach { a.put(toJson(it)) }
         prefs.edit().putString("log", a.toString()).apply()
+        // Прогнозата за деня се пази отделно и без ограничение, за „Прогноза срещу реално“ и за архива.
+        saveForecasts(forecasts() + (p.forDate to p.pvKwh))
+    }
+
+    /**
+     * Прогнозата за производството по дни (kWh), за цялото време. Дните от дневника, които още ги няма тук
+     * (записани от по-стари версии), също се връщат.
+     */
+    fun forecasts(): Map<String, Double> {
+        val out = HashMap<String, Double>()
+        log().forEach { out[it.forDate] = it.pvKwh }
+        json("forecast_history")?.let { j -> j.keys().forEach { k -> out[k] = j.getDouble(k) } }
+        return out
+    }
+
+    fun saveForecasts(m: Map<String, Double>) {
+        val j = JSONObject()
+        m.forEach { (k, v) -> j.put(k, v) }
+        put("forecast_history", j)
     }
 
     /** Резервно копие на настройките на инвертора за зареждане: суровият текст, както е прочетен от облака. */

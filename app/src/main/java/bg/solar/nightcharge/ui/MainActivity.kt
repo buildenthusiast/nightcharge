@@ -698,6 +698,25 @@ private fun SettingsScreen(engine: Engine) {
         s = s.copy(arrays = s.arrays.mapIndexed { j, a -> if (j == i) change(a) else a })
     }
 
+    // Архивът от Изтегляния/SolarEnthusiast: връща историята и прогнозите, например след преинсталиране.
+    val importPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) {
+            busy = true
+            message = pick("Чета архива…", "Reading the backup…")
+            scope.launch {
+                message = try {
+                    withContext(Dispatchers.IO) {
+                        val text = ctx.contentResolver.openInputStream(uri)?.use { it.readBytes().toString(Charsets.UTF_8) }.orEmpty()
+                        engine.importCsv(text)
+                    }
+                } catch (e: Exception) {
+                    pick("Грешка: ", "Error: ") + (e.message ?: e.toString())
+                }
+                busy = false
+            }
+        }
+    }
+
     val location = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         val loc = if (granted) lastLocation(ctx) else null
         if (loc != null) {
@@ -780,6 +799,9 @@ private fun SettingsScreen(engine: Engine) {
                     }
                 }, enabled = !busy) {
                     Text(pick("Запиши историята сега", "Save history now"))
+                }
+                OutlinedButton(onClick = { importPicker.launch(arrayOf("text/*", "application/octet-stream")) }, enabled = !busy) {
+                    Text(pick("Върни историята от файл", "Restore history from file"))
                 }
             }
 
