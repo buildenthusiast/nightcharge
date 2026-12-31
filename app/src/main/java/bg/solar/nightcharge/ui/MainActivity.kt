@@ -76,7 +76,6 @@ import bg.solar.nightcharge.core.Facing
 import bg.solar.nightcharge.core.Planner
 import bg.solar.nightcharge.core.Proposal
 import bg.solar.nightcharge.core.PvArray
-import bg.solar.nightcharge.core.Savings
 import bg.solar.nightcharge.core.Settings
 import bg.solar.nightcharge.core.Tariffs
 import bg.solar.nightcharge.core.TouSlot
@@ -537,28 +536,7 @@ private fun Stats(engine: Engine) {
         return
     }
 
-    // Спестено (оценка): разреденото през деня по дневна цена минус купеното през нощта по нощна цена.
-    val settings = engine.store.settings()
-    // Историята пази всички дни, затова сумата и таблицата се ограничават до последните 30 дни.
-    val from = today.minusDays(30).toString()
-    val savings = engine.store.nightStats().filterKeys { it >= from }.toSortedMap(reverseOrder()).map { (day, v) ->
-        day to Savings.perDay(v.first, v.second, settings.dayPrice, settings.nightPrice)
-    }
-    Card(Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(16.dp)) {
-            Text(pick("Спестено (оценка)", "Saved (estimate)"), style = MaterialTheme.typography.titleMedium)
-            if (savings.isEmpty()) {
-                Text(pick("Още няма данни за нощните цени. Ще се появят след следващото обновяване.", "No night price data yet. It will appear after the next refresh."))
-            } else {
-                Text(
-                    pick("Последните 30 дни: ${f2(savings.sumOf { it.second })} €", "Last 30 days: ${f2(savings.sumOf { it.second })} €"),
-                    fontWeight = FontWeight.Bold,
-                )
-                TableRow(pick("Дата", "Date"), pick("Спестено", "Saved"), "", "", bold = true)
-                savings.forEach { (day, eur) -> TableRow(day.substring(5), f2(eur) + " €", "", "") }
-            }
-        }
-    }
+    NightTableCard(engine, history, today)
 
     val cal = Planner.calibration(history, model, today)
     Card(Modifier.fillMaxWidth()) {
@@ -578,16 +556,6 @@ private fun Stats(engine: Engine) {
                 val d = today.minusDays(i).toString()
                 val r = history[d] ?: continue
                 TableRow(d.substring(5), f1(r.pvKwh), model[d]?.let { f1(it) } ?: "–", f1(r.consKwh))
-            }
-        }
-    }
-
-    Card(Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(16.dp)) {
-            Text(pick("По месеци (kWh)", "By month (kWh)"), style = MaterialTheme.typography.titleMedium)
-            TableRow(pick("Месец", "Month"), pick("Произв.", "Prod."), pick("Консум.", "Cons."), pick("Дни", "Days"), bold = true)
-            history.values.groupBy { it.date.substring(0, 7) }.toSortedMap(reverseOrder()).forEach { (month, days: List<DayRecord>) ->
-                TableRow(month, f0(days.sumOf { it.pvKwh }), f0(days.sumOf { it.consKwh }), days.size.toString())
             }
         }
     }

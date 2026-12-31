@@ -99,13 +99,15 @@ object DemoDeye {
             val load = 350.0 + if (h in 7..8 || h in 18..22) 900.0 else 0.0
             val surplus = pv - load
             val charge = if (surplus > 0 && soc < 100) surplus.coerceAtMost(3000.0) else 0.0
-            val discharge = if (surplus < 0 && soc > 20) (-surplus).coerceAtMost(2500.0) else 0.0
-            val purchase = max(0.0, load - pv - discharge)
-            soc = (soc + (charge - discharge) / 100.0).coerceIn(10.0, 100.0)
+            // През зимата батерията се дозарежда от мрежата в нощните часове.
+            val fromGrid = if (h in 1..3) 2500.0 * (1 - season) else 0.0
+            val discharge = if (surplus < 0 && soc > 20 && fromGrid < 100) (-surplus).coerceAtMost(2500.0) else 0.0
+            val purchase = max(0.0, load - pv - discharge) + fromGrid
+            soc = (soc + (charge + fromGrid - discharge) / 100.0).coerceIn(10.0, 100.0)
             out.put(
                 JSONObject().put("timeStamp", t.toEpochSecond())
                     .put("generationPower", pv).put("consumptionPower", load)
-                    .put("purchasePower", purchase).put("chargePower", charge).put("dischargePower", discharge)
+                    .put("purchasePower", purchase).put("chargePower", charge + fromGrid).put("dischargePower", discharge)
                     .put("batterySOC", soc),
             )
         }

@@ -242,20 +242,40 @@ class Store(ctx: Context) {
         return j.getString("items") to j.getLong("savedAt")
     }
 
-    /** По дни: [покупка през нощта kWh, разреждане през деня kWh]. Използва се за спестяването. */
-    fun nightStats(): Map<String, Pair<Double, Double>> {
-        val j = json("night_stats_v2") ?: return emptyMap()
+    /**
+     * По дни: [заредено от мрежата през нощта kWh, разредено през деня kWh]. Използва се за таблицата и спестяването.
+     * Нощите от по-старите версии (v2) остават, докато не се сметнат наново по часове.
+     */
+    fun nightStats(): Map<String, Pair<Double, Double>> = nights("night_stats_v2") + nights("night_stats_v3")
+
+    /** Дните, които вече са сметнати по часове и не се теглят пак. */
+    fun computedNights(): Set<String> = nights("night_stats_v3").keys
+
+    private fun nights(key: String): Map<String, Pair<Double, Double>> {
+        val j = json(key) ?: return emptyMap()
         return j.keys().asSequence().associateWith { k ->
             val a = j.getJSONArray(k)
             a.getDouble(0) to a.getDouble(1)
         }
     }
 
-    fun saveNightStats(m: Map<String, Pair<Double, Double>>) {
-        val j = JSONObject()
-        m.forEach { (k, v) -> j.put(k, JSONArray().put(v.first).put(v.second)) }
-        put("night_stats_v2", j)
+    fun clearNightStats() = synchronized(NIGHT_LOCK) {
+        prefs.edit().remove("night_stats_v2").remove("night_stats_v3").putBoolean("night_backfill_done", false).apply()
     }
+
+    /** Добавя нощи към записаните. Заключено е, защото таблицата и вечерното обновяване може да пишат едновременно. */
+    fun addNightStats(m: Map<String, Pair<Double, Double>>) = synchronized(NIGHT_LOCK) {
+        if (m.isNotEmpty()) {
+            val j = JSONObject()
+            (nights("night_stats_v3") + m).forEach { (k, v) -> j.put(k, JSONArray().put(v.first).put(v.second)) }
+            put("night_stats_v3", j)
+        }
+    }
+
+    /** Миналите нощи за последната година вече са изтеглени, доколкото облакът ги пази. */
+    fun nightBackfillDone(): Boolean = prefs.getBoolean("night_backfill_done", false)
+
+    fun setNightBackfillDone(done: Boolean) = prefs.edit().putBoolean("night_backfill_done", done).apply()
 
     /** Последните показания за уиджета: SOC, PV мощност и време. */
     fun saveLastLive(soc: Int, pvW: Double) {
@@ -330,4 +350,8 @@ class Store(ctx: Context) {
         arrayKwh = j.optJSONArray("arrayKwh")?.let { a -> (0 until a.length()).map { a.getDouble(it) } } ?: emptyList(),
         status = j.getString("status"),
     )
+
+    private companion object {
+        val NIGHT_LOCK = Any()
+    }
 }
