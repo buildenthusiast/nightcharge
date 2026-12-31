@@ -117,23 +117,65 @@ class Engine(ctx: Context) {
      */
     private fun updateNightStats(today: LocalDate) {
         val s = store.settings()
-        val known = store.nightStats().toMutableMap()
+        val known = store.computedNights()
+        val added = HashMap<String, Pair<Double, Double>>()
         for (i in 1L..31L) {
             val day = today.minusDays(i)
-            if (known.containsKey(day.toString())) continue
-            runCatching {
-                // Нощта е зимно 22–06 или лятно 23–07, според това дали денят е в лятно часово време.
-                val (ns, ne) = Planner.nightWindow(day, s)
-                val isNight = { h: Int -> h >= ns || h < ne }
-                val hours = api.hourly(day)
-                val night = hours.filter { isNight(it.hour) }
-                // Нощното зареждане на батерията е покупката от мрежата без това, което къщата е ползвала през нощта.
-                val nightCharge = (night.sumOf { it.purchased } - night.sumOf { it.consumption }).coerceAtLeast(0.0)
-                val dayDischarge = hours.filter { !isNight(it.hour) }.sumOf { it.discharge }
-                known[day.toString()] = nightCharge to dayDischarge
-            }
+            if (day.toString() in known) continue
+            // Празен отговор не е нула: денят остава без данни и се опитва пак.
+            runCatching { nightOf(day, s) }.getOrNull()?.let { added[day.toString()] = it }
         }
-        store.saveNightStats(known)
+        store.addNightStats(added)
+    }
+
+    /** Зареденото от мрежата през нощта и разреденото през деня за един ден. Null, ако облакът няма почасови данни за него. */
+    private fun nightOf(day: LocalDate, s: Settings): Pair<Double, Double>? {
+        val hours = api.hourly(day)
+        if (hours.isEmpty()) return null
+        // Нощта е зимно 22–06 или лятно 23–07, според това дали денят е в лятно часово време.
+        val (ns, ne) = Planner.nightWindow(day, s)
+        val isNight = { h: Int -> h >= ns || h < ne }
+        val night = hours.filter { isNight(it.hour) }
+        // За всеки час: купеното от мрежата над консумацията на къщата е влязло в батерията.
+        // Смята се по часове, за да не се вади консумацията от часовете, в които къщата е била на батерия.
+        val nightCharge = night.sumOf { (it.purchased - it.consumption).coerceAtLeast(0.0) }
+        val dayDischarge = hours.filter { !isNight(it.hour) }.sumOf { it.discharge }
+        return nightCharge to dayDischarge
+    }
+
+    /**
+     * Изтегля нощите отпреди последните 31 дни, най-много година назад, само за дните от историята.
+     * Записва на части, за да продължи оттам, ако се прекъсне. Спира след [EMPTY_LIMIT] поредни дни без данни:
+     * по-старите вече не се пазят в облака. [onProgress] може да хвърли, за да прекъсне.
+     */
+    fun backfillNights(today: LocalDate, onProgress: (done: Int, total: Int) -> Unit) {
+        if (!supports(Capability.HISTORY) || store.nightBackfillDone()) return
+        ready()
+        val s = store.settings()
+        val sn = selectedSn()
+        val known = store.computedNights()
+        val history = store.history()
+        val days = (32L..365L).map { today.minusDays(it) }.filter { it.toString() in history && it.toString() !in known }
+        val chunk = HashMap<String, Pair<Double, Double>>()
+        // Ако междувременно е избран друг инвертор, данните не са за него.
+        fun flush() {
+            if (selectedSn() == sn) store.addNightStats(chunk)
+            chunk.clear()
+        }
+        var empty = 0
+        try {
+            for ((i, day) in days.withIndex()) {
+                if (selectedSn() != sn) return
+                val night = nightOf(day, s)
+                if (night == null) empty++ else { empty = 0; chunk[day.toString()] = night }
+                if (empty >= EMPTY_LIMIT) break
+                if (chunk.size >= 10) flush()
+                onProgress(i + 1, days.size)
+            }
+        } finally {
+            flush()
+        }
+        if (selectedSn() == sn) store.setNightBackfillDone(true)
     }
 
     /** Почасовите стойности за деня (графиката „Ден“). Без история марката връща празно. */
@@ -260,7 +302,8 @@ class Engine(ctx: Context) {
         val iDate = col("date")
         if (iDate < 0) throw IOException(pick("Това не е архив на BE Solar.", "This is not a BE Solar backup."))
         val history = store.history().toMutableMap()
-        val nights = store.nightStats().toMutableMap()
+        val nights = store.nightStats()
+        val addedNights = HashMap<String, Pair<Double, Double>>()
         val forecasts = store.forecasts().toMutableMap()
         var days = 0
         var fc = 0
@@ -280,7 +323,7 @@ class Engine(ctx: Context) {
             }
             val nc = num("night_charge_kwh")
             val dd = num("day_discharge_kwh")
-            if (nc != null && dd != null && date !in nights) nights[date] = nc to dd
+            if (nc != null && dd != null && date !in nights) addedNights[date] = nc to dd
             val f = num("forecast_kwh")
             if (f != null && date !in forecasts) {
                 forecasts[date] = f
@@ -288,7 +331,7 @@ class Engine(ctx: Context) {
             }
         }
         store.saveHistory(history)
-        store.saveNightStats(nights)
+        store.addNightStats(addedNights)
         store.saveForecasts(forecasts)
         return pick("Върнати са $days дни история и $fc дни прогноза.", "Restored $days days of history and $fc days of forecast.")
     }
@@ -351,8 +394,13 @@ class Engine(ctx: Context) {
         val b = brand()
         store.saveAccount(b, store.account(b).copy(stationId = inverter.stationId, deviceSn = inverter.deviceSn))
         // Историята и прогнозата са за предишния инвертор.
-        store.saveHistory(emptyMap())
+        clearHistory()
         return pick("Избран е инвертор ${inverter.deviceSn}.\n", "Inverter ${inverter.deviceSn} selected.\n") + detectSpecs()
+    }
+
+    private fun clearHistory() {
+        store.saveHistory(emptyMap())
+        store.clearNightStats()
     }
 
     /**
@@ -373,8 +421,7 @@ class Engine(ctx: Context) {
         }
         if (brand != previous) {
             // Историята и спестяванията са от предишната марка.
-            store.saveHistory(emptyMap())
-            store.saveNightStats(emptyMap())
+            clearHistory()
         }
         store.setBrand(brand)
         val changed = fields != old.fields
@@ -447,4 +494,9 @@ class Engine(ctx: Context) {
 
     private fun f2(v: Double) = String.format(Locale.US, "%.2f", v)
     private fun f3(v: Double) = String.format(Locale.US, "%.3f", v)
+
+    private companion object {
+        /** След толкова поредни дни без почасови данни се приема, че облакът не пази по-стари. */
+        const val EMPTY_LIMIT = 14
+    }
 }
